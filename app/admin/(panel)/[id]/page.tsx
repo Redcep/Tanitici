@@ -28,7 +28,9 @@ export default async function EditPlacePage({ params }: Props) {
           history: d.history,
           videoUrl: d.videoUrl,
           images: place.images.map((i) => ({ id: i.id, url: i.url })),
-          audio: place.audio ? { id: place.audio.id, url: place.audio.url } : null,
+          audios: place.audios.map((a) => ({ id: a.id, url: a.url })),
+          coords: d.coords ?? "",
+          visitInfo: d.visitInfo ?? "",
           video: place.video ? { id: place.video.id, url: place.video.url } : null,
         }}
       />

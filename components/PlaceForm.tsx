@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { LIMITS } from "@/lib/config";
 
 export type ExistingMedia = { id: string; url: string };
 
@@ -12,14 +13,16 @@ export type PlaceFormInitial = {
   description: string | null;
   history: string | null;
   videoUrl: string | null;
+  coords: string;
+  visitInfo: string;
   images: ExistingMedia[];
-  audio: ExistingMedia | null;
+  audios: ExistingMedia[];
   video: ExistingMedia | null;
 };
 
 type Props = { initial?: PlaceFormInitial; maxMb: number };
 
-const MAX_IMAGES = 6;
+const { maxImages: MAX_IMAGES, maxAudio: MAX_AUDIO } = LIMITS;
 const input =
   "w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500";
 
@@ -32,15 +35,17 @@ export default function PlaceForm({ initial, maxMb }: Props) {
     description: initial?.description ?? "",
     history: initial?.history ?? "",
     videoUrl: initial?.videoUrl ?? "",
+    coords: initial?.coords ?? "",
+    visitInfo: initial?.visitInfo ?? "",
   });
 
   const [images, setImages] = useState<ExistingMedia[]>(initial?.images ?? []);
-  const [audio, setAudio] = useState<ExistingMedia | null>(initial?.audio ?? null);
+  const [audios, setAudios] = useState<ExistingMedia[]>(initial?.audios ?? []);
   const [video, setVideo] = useState<ExistingMedia | null>(initial?.video ?? null);
   const [removeIds, setRemoveIds] = useState<string[]>([]);
 
   const [newImages, setNewImages] = useState<File[]>([]);
-  const [newAudio, setNewAudio] = useState<File | null>(null);
+  const [newAudios, setNewAudios] = useState<File[]>([]);
   const [newVideo, setNewVideo] = useState<File | null>(null);
 
   const [busy, setBusy] = useState(false);
@@ -55,7 +60,7 @@ export default function PlaceForm({ initial, maxMb }: Props) {
   function removeExisting(m: ExistingMedia, kind: "image" | "audio" | "video") {
     setRemoveIds((prev) => [...prev, m.id]);
     if (kind === "image") setImages((prev) => prev.filter((x) => x.id !== m.id));
-    if (kind === "audio") setAudio(null);
+    if (kind === "audio") setAudios((prev) => prev.filter((x) => x.id !== m.id));
     if (kind === "video") setVideo(null);
   }
 
@@ -67,7 +72,11 @@ export default function PlaceForm({ initial, maxMb }: Props) {
       setError(`En fazla ${MAX_IMAGES} fotoğraf ekleyebilirsiniz`);
       return;
     }
-    const tooBig = [...newImages, newAudio, newVideo].find(
+    if (audios.length + newAudios.length > MAX_AUDIO) {
+      setError(`En fazla ${MAX_AUDIO} ses kaydı ekleyebilirsiniz`);
+      return;
+    }
+    const tooBig = [...newImages, ...newAudios, newVideo].find(
       (f): f is File => !!f && f.size > maxMb * 1024 * 1024
     );
     if (tooBig) {
@@ -80,7 +89,7 @@ export default function PlaceForm({ initial, maxMb }: Props) {
       Object.entries(v).forEach(([k, val]) => fd.append(k, val));
       fd.append("removeIds", JSON.stringify(removeIds));
       newImages.forEach((f) => fd.append("images", f));
-      if (newAudio) fd.append("audio", newAudio);
+      newAudios.forEach((f) => fd.append("audio", f));
       if (newVideo) fd.append("video", newVideo);
 
       const id = initial?.id;
@@ -92,11 +101,7 @@ export default function PlaceForm({ initial, maxMb }: Props) {
       if (!res.ok) throw new Error(data.error ?? "Kaydedilemedi");
 
       if (id) {
-        setNewImages([]);
-        setNewAudio(null);
-        setNewVideo(null);
-        setRemoveIds([]);
-        router.refresh();
+        window.location.reload(); // yeni medyalar listede görünsün
       } else {
         router.push(`/admin/${data.id}`);
       }
@@ -139,6 +144,16 @@ export default function PlaceForm({ initial, maxMb }: Props) {
         <textarea name="history" rows={5} value={v.history} onChange={onText} className={input} />
       </label>
 
+      <label className="block space-y-1">
+        <span className="text-sm font-medium">Koordinat (Google Earth için)</span>
+        <input name="coords" value={v.coords} onChange={onText} placeholder="39.9255, 32.8663" className={input} />
+      </label>
+
+      <label className="block space-y-1">
+        <span className="text-sm font-medium">Ziyaret bilgileri (saat, ücret, adres, iletişim)</span>
+        <textarea name="visitInfo" rows={3} value={v.visitInfo} onChange={onText} className={input} />
+      </label>
+
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">
           Görseller ({images.length + newImages.length}/{MAX_IMAGES})
@@ -147,7 +162,11 @@ export default function PlaceForm({ initial, maxMb }: Props) {
           type="file"
           accept="image/jpeg,image/png,image/webp"
           multiple
-          onChange={(e) => setNewImages((prev) => [...prev, ...Array.from(e.target.files ?? [])])}
+          onChange={(e) => {
+            const picked = Array.from(e.target.files ?? []);
+            setNewImages((prev) => [...prev, ...picked]);
+            e.target.value = "";
+          }}
         />
         <div className="grid grid-cols-3 gap-3">
           {images.map((img) => (
@@ -180,21 +199,31 @@ export default function PlaceForm({ initial, maxMb }: Props) {
       </fieldset>
 
       <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Sesli rehber (MP3 / WAV, en fazla {maxMb} MB)</legend>
-        {audio && (
-          <div className="flex items-center gap-3">
-            <audio controls src={audio.url} className="w-full" />
-            <button type="button" onClick={() => removeExisting(audio, "audio")} className="text-sm text-red-600">
-              Kaldır
-            </button>
+        <legend className="text-sm font-medium">
+          Sesli rehber ({audios.length + newAudios.length}/{MAX_AUDIO}; MP3, WAV, M4A, OGG)
+        </legend>
+        {audios.map((a) => (
+          <div key={a.id} className="flex items-center gap-3">
+            <audio controls preload="none" src={a.url} className="w-full" />
+            <button type="button" onClick={() => removeExisting(a, "audio")} className="text-sm text-red-600">Kaldır</button>
           </div>
-        )}
+        ))}
         <input
           type="file"
-          accept="audio/mpeg,audio/wav"
-          onChange={(e) => setNewAudio(e.target.files?.[0] ?? null)}
+          multiple
+          accept="audio/mpeg,audio/wav,audio/mp4,audio/x-m4a,audio/ogg"
+          onChange={(e) => {
+            const picked = Array.from(e.target.files ?? []);
+            setNewAudios((prev) => [...prev, ...picked]);
+            e.target.value = "";
+          }}
         />
-        {newAudio && <p className="text-xs text-slate-500">Seçildi: {newAudio.name}</p>}
+        {newAudios.map((f, i) => (
+          <p key={i} className="text-xs text-slate-500">
+            {f.name}{" "}
+            <button type="button" onClick={() => setNewAudios((p) => p.filter((_, j) => j !== i))} className="text-red-600">Vazgeç</button>
+          </p>
+        ))}
       </fieldset>
 
       <fieldset className="space-y-2">

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cache } from "react";
 import { notFound } from "next/navigation";
+import Gallery from "@/components/Gallery";
 import { getEmbedUrl } from "@/lib/media";
 import { getPlace } from "@/lib/place-service";
 
@@ -66,24 +67,43 @@ export default async function VisitorPage({ params }: Props) {
 
         {place.images.length > 0 && (
           <Section title="Galeri">
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-              {place.images.map((img) => (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  key={img.id}
-                  src={img.url}
-                  alt={d.name}
-                  loading="lazy"
-                  className="aspect-square w-full rounded-xl object-cover"
-                />
-              ))}
-            </div>
+            <Gallery urls={place.images.map((i) => i.url)} alt={d.name} />
           </Section>
         )}
 
-        {place.audio && (
+        {place.audios.length > 0 && (
           <Section title="Sesli Rehber">
-            <audio controls src={place.audio.url} className="w-full" />
+            {place.audios.map((a, i) => (
+              <div key={a.id} className="space-y-1">
+                {place.audios.length > 1 && <p className="text-sm font-medium">Kayıt {i + 1}</p>}
+                <audio controls preload="none" src={a.url} className="w-full" />
+              </div>
+            ))}
+          </Section>
+        )}
+
+        {d.visitInfo && (
+          <Section title="Ziyaret Bilgileri">
+            <p className="whitespace-pre-line leading-relaxed">{d.visitInfo}</p>
+          </Section>
+        )}
+
+        {d.coords && (
+          <Section title="Konum">
+            <iframe
+              src={`https://maps.google.com/maps?q=${d.coords}&t=k&z=17&output=embed`}
+              title={`${d.name} uydu görünümü`}
+              loading="lazy"
+              className="aspect-video w-full rounded-xl"
+            />
+            <div className="flex flex-wrap gap-3">
+              <a href={`https://earth.google.com/web/search/${d.coords}`} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-indigo-600 px-4 py-2 text-white">
+                Google Earth&apos;te aç
+              </a>
+              <a href={`https://www.google.com/maps/dir/?api=1&destination=${d.coords}`} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-slate-300 px-4 py-2">
+                Yol tarifi al
+              </a>
+            </div>
           </Section>
         )}
 

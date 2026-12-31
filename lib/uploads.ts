@@ -27,7 +27,7 @@ export async function parseMediaForm(form: FormData, roles?: MediaRole[]): Promi
   };
 
   if (want("image")) for (const v of form.getAll("images")) await add(v, "image");
-  if (want("audio")) await add(form.get("audio"), "audio");
+  if (want("audio")) for (const v of form.getAll("audio")) await add(v, "audio");
   if (want("video")) await add(form.get("video"), "video");
   if (want("logo")) await add(form.get("logo"), "logo");
 

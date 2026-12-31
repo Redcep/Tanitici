@@ -1,7 +1,8 @@
 const MB = 1024 * 1024;
 
 export const LIMITS = {
-  maxImages: 6,      // Discord mesaj başına en fazla 10 ek; logo, ses, video ve data.json için yer bırakılır
+  maxImages: 30,     // Fotoğraf ve sesler ek mesajlarda tutulur (mesaj başına 10 dosya)
+  maxAudio: 8,
   maxAttachments: 10,
   maxTextLength: 4000,
 };

@@ -37,10 +37,13 @@ export type PlaceData = {
   description: string | null;
   history: string | null;
   videoUrl: string | null;
+  coords?: string | null;    // "enlem,boylam"
+  visitInfo?: string | null;
+  extra?: string[];          // ek medya mesajlarının ID'leri
   qr: QrSettings;
 };
 
-export type PlaceFields = Pick<PlaceData, "name" | "summary" | "description" | "history" | "videoUrl">;
+export type PlaceFields = Pick<PlaceData, "name" | "summary" | "description" | "history" | "videoUrl" | "coords" | "visitInfo">;
 
 export type MediaRole = "image" | "audio" | "video" | "logo";
 export type Role = MediaRole | "data";
@@ -49,7 +52,7 @@ export type Role = MediaRole | "data";
 export const MEDIA_RULES: Record<MediaRole, Record<string, string>> = {
   image: { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" },
   logo: { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" },
-  audio: { "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/x-wav": ".wav" },
+  audio: { "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a", "audio/ogg": ".ogg" },
   video: { "video/mp4": ".mp4" },
 };
 
@@ -113,6 +116,15 @@ export function sanitizeQr(raw: unknown): QrSettings {
 const str = (v: FormDataEntryValue | null) =>
   typeof v === "string" && v.trim() ? v.trim() : null;
 
+function parseCoords(v: string | null): string | null {
+  if (!v) return null;
+  const m = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(v);
+  if (!m || Math.abs(+m[1]) > 90 || Math.abs(+m[2]) > 180) {
+    throw new AppError("Koordinat \"39.9255, 32.8663\" biçiminde olmalı");
+  }
+  return `${m[1]},${m[2]}`;
+}
+
 export function parseFields(form: FormData): PlaceFields {
   const name = str(form.get("name"));
   if (!name) throw new AppError("Mekan adı zorunlu");
@@ -124,6 +136,8 @@ export function parseFields(form: FormData): PlaceFields {
     description: str(form.get("description")),
     history: str(form.get("history")),
     videoUrl: str(form.get("videoUrl")),
+    coords: parseCoords(str(form.get("coords"))),
+    visitInfo: str(form.get("visitInfo")),
   };
 
   for (const [key, value] of Object.entries(fields)) {

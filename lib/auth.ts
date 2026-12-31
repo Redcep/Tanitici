@@ -5,8 +5,9 @@ export const SESSION_COOKIE = "admin_session";
 const TTL_MS = 1000 * 60 * 60 * 8; // 8 saat
 
 function sign(payload: string) {
+  if (!process.env.AUTH_SECRET) throw new Error("AUTH_SECRET tanımlı olmalı");
   return crypto
-    .createHmac("sha256", process.env.AUTH_SECRET ?? "")
+    .createHmac("sha256", process.env.AUTH_SECRET)
     .update(payload)
     .digest("hex");
 }

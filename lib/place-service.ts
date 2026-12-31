@@ -1,6 +1,6 @@
 // Mekan CRUD işlemleri. Tüm veri Discord kanalındaki mesajlarda tutulur.
 import { randomUUID } from "crypto";
-import { LIMITS } from "./config";
+import { getConfig, LIMITS } from "./config";
 import {
   createMessage,
   deleteMessage,
@@ -24,6 +24,7 @@ import {
   type MediaRole,
   type PlaceData,
   type PlaceFields,
+  type Role,
   type UploadedFile,
 } from "./place-data";
 
@@ -34,7 +35,7 @@ export type PlaceView = {
   data: PlaceData;
   message: DiscordMessage;
   images: Media[];
-  audio: Media | null;
+  audios: Media[];
   video: Media | null;
   logo: Media | null;
 };
@@ -59,6 +60,38 @@ function toMedia(a: DiscordAttachment): Media | null {
   return { id: a.id, filename: a.filename, url: a.url, role };
 }
 
+const EXTRA_CONTENT = "📎 ek medya";
+const isGallery = (role: Role | null) => role === "image" || role === "audio";
+
+async function loadExtras(ids: string[] = []): Promise<DiscordMessage[]> {
+  const msgs = await Promise.all(ids.map(fetchMessage));
+  return msgs.filter((m): m is DiscordMessage => m !== null);
+}
+
+const toOutgoing = (f: UploadedFile): OutgoingFile => ({
+  filename: `${f.role}-${randomUUID()}${extFor(f.role, f.type)}`,
+  type: f.type,
+  data: f.data,
+});
+
+// Dosyaları mesaj sınırlarına göre gruplar (en fazla 10 dosya ve toplam boyut)
+function batches(files: UploadedFile[]): UploadedFile[][] {
+  const max = getConfig().maxUploadBytes;
+  const out: UploadedFile[][] = [];
+  let size = 0;
+  for (const f of files) {
+    const last = out[out.length - 1];
+    if (!last || last.length >= LIMITS.maxAttachments || size + f.data.length > max) {
+      out.push([f]);
+      size = f.data.length;
+    } else {
+      last.push(f);
+      size += f.data.length;
+    }
+  }
+  return out;
+}
+
 // Yalnızca bu uygulamanın (botun) mesajlarını kabul eder
 export async function getPlace(id: string): Promise<PlaceView | null> {
   if (!MESSAGE_ID.test(id)) return null;
@@ -70,20 +103,21 @@ export async function getPlace(id: string): Promise<PlaceView | null> {
   const data = await readData(msg);
   if (!data) return null;
 
-  const media = msg.attachments.map(toMedia).filter((m): m is Media => m !== null);
+  const extras = await loadExtras(data.extra);
+  const media = [msg, ...extras].flatMap((m) => m.attachments).map(toMedia).filter((m): m is Media => m !== null);
   return {
     id,
     data,
     message: msg,
     images: media.filter((m) => m.role === "image"),
-    audio: media.find((m) => m.role === "audio") ?? null,
+    audios: media.filter((m) => m.role === "audio"),
     video: media.find((m) => m.role === "video") ?? null,
     logo: media.find((m) => m.role === "logo") ?? null,
   };
 }
 
 export async function listPlaces(): Promise<{ id: string; name: string }[]> {
-  const msgs = await listBotMessages();
+  const msgs = await listBotMessages(3000);
   return msgs
     .filter(
       (m) =>
@@ -111,39 +145,55 @@ async function writePlace({ data, current, removeIds, files }: WriteOpts): Promi
   const existing = current?.attachments ?? [];
   const removed = new Set(removeIds);
   const newRoles = new Set(files.map((f) => f.role));
+  const extras = await loadExtras(data.extra);
 
   const keep = existing.filter((a) => {
     const role = roleOf(a.filename);
     if (!role || role === "data") return false;      // eski data.json her zaman yenilenir
     if (removed.has(a.id)) return false;             // kullanıcı kaldırdı
-    if (role !== "image" && newRoles.has(role)) return false; // tekil medya yenisiyle değişir
+    if (!isGallery(role) && newRoles.has(role)) return false; // video/logo yenisiyle değişir
     return true;
   });
+  const extraPlan = extras.map((m) => ({ m, left: m.attachments.filter((a) => !removed.has(a.id)) }));
 
-  const keptImages = keep.filter((a) => roleOf(a.filename) === "image").length;
-  const newImages = files.filter((f) => f.role === "image").length;
-  if (keptImages + newImages > LIMITS.maxImages) {
+  const all = [...keep, ...extraPlan.flatMap((e) => e.left)];
+  const count = (role: Role) =>
+    all.filter((a) => roleOf(a.filename) === role).length + files.filter((f) => f.role === role).length;
+  if (count("image") > LIMITS.maxImages) {
     throw new AppError(`En fazla ${LIMITS.maxImages} fotoğraf ekleyebilirsiniz`);
   }
-
-  const { content, dataFile } = encodePlace(data);
-  const outgoing: OutgoingFile[] = files.map((f) => ({
-    filename: `${f.role}-${randomUUID()}${extFor(f.role, f.type)}`,
-    type: f.type,
-    data: f.data,
-  }));
-  if (dataFile) outgoing.push(dataFile);
-
-  if (keep.length + outgoing.length > LIMITS.maxAttachments) {
-    throw new AppError("Discord mesaj başına en fazla 10 dosya kabul eder; bazı medyaları kaldırın");
+  if (count("audio") > LIMITS.maxAudio) {
+    throw new AppError(`En fazla ${LIMITS.maxAudio} ses kaydı ekleyebilirsiniz`);
   }
 
-  if (current) {
-    const msg = await editMessage(current.id, content, keep.map((a) => a.id), outgoing);
-    return msg.id;
+  const created: string[] = [];
+  let id: string;
+  try {
+    for (const group of batches(files.filter((f) => isGallery(f.role)))) {
+      created.push((await createMessage(EXTRA_CONTENT, group.map(toOutgoing))).id);
+    }
+    const extra = [...extraPlan.filter((e) => e.left.length).map((e) => e.m.id), ...created];
+    const { content, dataFile } = encodePlace({ ...data, extra });
+    const outgoing = files.filter((f) => !isGallery(f.role)).map(toOutgoing);
+    if (dataFile) outgoing.push(dataFile);
+    if (keep.length + outgoing.length > LIMITS.maxAttachments) {
+      throw new AppError("Ana mesajda yer kalmadı; bazı eski medyaları kaldırın");
+    }
+    const msg = current
+      ? await editMessage(current.id, content, keep.map((a) => a.id), outgoing)
+      : await createMessage(content, outgoing);
+    id = msg.id;
+  } catch (e) {
+    await Promise.allSettled(created.map(deleteMessage)); // yarım kalan yüklemeyi temizle
+    throw e;
   }
-  const msg = await createMessage(content, outgoing);
-  return msg.id;
+
+  // Kaldırılan medyalar ana mesaj kaydedildikten sonra silinir
+  for (const { m, left } of extraPlan) {
+    if (!left.length) await deleteMessage(m.id);
+    else if (left.length < m.attachments.length) await editMessage(m.id, EXTRA_CONTENT, left.map((a) => a.id), []);
+  }
+  return id;
 }
 
 export async function createPlace(fields: PlaceFields, files: UploadedFile[]): Promise<string> {
@@ -187,5 +237,6 @@ export async function updateQr(
 export async function deletePlace(id: string): Promise<void> {
   const place = await getPlace(id);
   if (!place) throw new NotFoundError();
+  for (const extraId of place.data.extra ?? []) await deleteMessage(extraId);
   await deleteMessage(id);
 }
