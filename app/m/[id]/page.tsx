@@ -96,7 +96,22 @@ export default async function VisitorPage({ params }: Props) {
               loading="lazy"
               className="aspect-video w-full rounded-xl"
             />
+            {/* Anahtarsız adres Google tarafından belgelenmemiştir; anahtar varsa resmi API kullanılır */}
+            <iframe
+              src={
+                process.env.GOOGLE_MAPS_API_KEY
+                  ? `https://www.google.com/maps/embed/v1/streetview?key=${process.env.GOOGLE_MAPS_API_KEY}&location=${d.coords}`
+                  : `https://maps.google.com/maps?q=&layer=c&cbll=${d.coords}&cbp=11,0,0,0,0&output=svembed`
+              }
+              title={`${d.name} 360° sokak görünümü`}
+              loading="lazy"
+              allowFullScreen
+              className="aspect-video w-full rounded-xl"
+            />
             <div className="flex flex-wrap gap-3">
+              <a href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${d.coords}`} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-emerald-600 px-4 py-2 text-white">
+                Etrafı 360° gör
+              </a>
               <a href={`https://earth.google.com/web/search/${d.coords}`} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-indigo-600 px-4 py-2 text-white">
                 Google Earth&apos;te aç
               </a>
